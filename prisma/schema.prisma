@@ -1,0 +1,235 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  OWNER
+  EMPLOYEE
+}
+
+enum DeliveryDay {
+  Monday
+  Tuesday
+  Wednesday
+  Thursday
+  Friday
+  Saturday
+}
+
+enum OrderType {
+  daily
+  special
+}
+
+enum OrderStatus {
+  PENDING
+  COMPLETED
+}
+
+enum PricingType {
+  RETAIL
+  WHOLESALE
+  CUSTOM
+}
+
+model User {
+  id        Int      @id @default(autoincrement())
+  email     String   @unique
+  password  String
+  name      String
+  role      Role     @default(EMPLOYEE)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("users")
+}
+
+model Product {
+  id           Int      @id @default(autoincrement())
+  name         String
+  qtyUnit      Int
+  pricePerUnit Decimal  @db.Decimal(10, 2)
+  retailPrice  Decimal? @db.Decimal(10, 2)
+  wholesalePrice Decimal? @db.Decimal(10, 2)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  orders       Order[]
+  customerPrices CustomerProductPrice[]
+
+  @@map("products")
+}
+
+model Route {
+  id        Int       @id @default(autoincrement())
+  name      String    @unique
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  customers Customer[]
+
+  @@map("routes")
+}
+
+model Customer {
+  id               Int                @id @default(autoincrement())
+  customerUniqueId String             @unique
+  name             String
+  entityName       String
+  phoneNumber      String             @unique
+  address          String?
+  routeId          Int?
+  route            Route?              @relation(fields: [routeId], references: [id], onDelete: SetNull)
+  area             String?
+  outstandingDue   Decimal            @default(0) @db.Decimal(10, 2)
+  displayPosition  Int                @default(0)
+  pricingType      PricingType        @default(RETAIL)
+  isActive         Boolean            @default(true)
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  orders           Order[]
+  deliveryDays     CustomerDeliveryDay[]
+  productPrices    CustomerProductPrice[]
+
+  @@index([displayPosition])
+  @@map("customers")
+}
+
+model CustomerProductPrice {
+  id          Int      @id @default(autoincrement())
+  customerId  Int
+  productId   Int
+  pricePerUnit Decimal @db.Decimal(10, 2)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([customerId, productId])
+  @@index([customerId])
+  @@index([productId])
+  @@map("customer_product_prices")
+}
+
+model CustomerDeliveryDay {
+  id         Int         @id @default(autoincrement())
+  customerId Int
+  deliveryDay DeliveryDay
+  customer   Customer    @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@unique([customerId, deliveryDay])
+  @@map("customer_delivery_days")
+}
+
+model Van {
+  id           Int       @id @default(autoincrement())
+  driverName   String
+  vanNumber    String    @unique
+  capacityUnits Int
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  challans     Challan[]
+
+  @@map("vans")
+}
+
+model Order {
+  id            Int         @id @default(autoincrement())
+  customerId    Int
+  productId     Int
+  quantityUnits Int
+  pricePerUnit  Decimal     @db.Decimal(10, 2)
+  totalAmount   Decimal     @db.Decimal(10, 2)
+  orderType     OrderType
+  orderGroupId  String?
+  status        OrderStatus @default(PENDING)
+  challanId     Int?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  customer      Customer    @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  product       Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  challan       Challan?    @relation(fields: [challanId], references: [id], onDelete: SetNull)
+  payments      Payment[]
+
+  @@map("orders")
+}
+
+model Challan {
+  id             Int       @id @default(autoincrement())
+  vanId          Int
+  date            DateTime
+  driverName      String
+  totalCollection Decimal   @db.Decimal(10, 2)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  van             Van       @relation(fields: [vanId], references: [id], onDelete: Cascade)
+  orders          Order[]
+
+  @@map("challans")
+}
+
+model Payment {
+  id            Int      @id @default(autoincrement())
+  orderId       Int
+  amountPaid    Decimal  @db.Decimal(10, 2)
+  cashAmount    Decimal? @db.Decimal(10, 2)
+  upiAmount     Decimal? @db.Decimal(10, 2)
+  paymentMethod String?
+  datePaid      DateTime
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  order         Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@map("payments")
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+}
+
+enum AuditEntity {
+  PRODUCT
+  CUSTOMER
+  ORDER
+  VAN
+  CHALLAN
+  PAYMENT
+  ROUTE
+  USER
+}
+
+model AuditLog {
+  id            Int         @id @default(autoincrement())
+  action        AuditAction
+  entityType    AuditEntity
+  entityId      Int
+  userId        Int
+  userName      String
+  userEmail     String
+  oldData       String?     @db.Text
+  newData       String?     @db.Text
+  description   String?     @db.Text
+  createdAt     DateTime    @default(now())
+  reverted      Boolean     @default(false)
+  revertedAt    DateTime?
+  revertedBy    Int?
+  revertedByName String?
+
+  @@index([entityType, entityId])
+  @@index([userId])
+  @@index([createdAt])
+  @@index([reverted])
+  @@map("audit_logs")
+}
+
+
